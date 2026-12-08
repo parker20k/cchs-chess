@@ -1,0 +1,161 @@
+rules_version = '2';
+// CCHS Chess · Firestore security rules (paste into Firebase console → Firestore → Rules → Publish)
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function me() { return request.auth.uid; }
+    function isAdmin() { return signedIn() && exists(/databases/$(database)/documents/admins/$(me())); }
+    function banned() { return get(/databases/$(database)/documents/users/$(me())).data.get('banned', false) == true; }
+    function validName(n) { return n is string && n.matches('^[a-z0-9_]{3,16}$'); }
+    function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
+    function nameOk(d, uid) {
+      return validName(d.uname) && d.username is string && d.username.lower() == d.uname
+        && getAfter(/databases/$(database)/documents/usernames/$(d.uname)).data.uid == uid;
+    }
+
+    // Admin list. Edit it only in the Firebase console. A player can only check whether they are on it.
+    match /admins/{uid} {
+      allow read: if signedIn() && me() == uid;
+      allow write: if false;
+    }
+
+    // Public player profiles (username, avatar, rating). No emails or real names are stored.
+    match /users/{uid} {
+      allow read: if signedIn();
+
+      // New accounts start at 150 and must claim their username in the same write.
+      allow create: if signedIn() && me() == uid
+        && nameOk(request.resource.data, uid)
+        && request.resource.data.rating == 150
+        && request.resource.data.rated == 0
+        && !('banned' in request.resource.data)
+        && !('forceRename' in request.resource.data);
+
+      allow update: if signedIn() && (
+        // 1. everyday updates: avatar, online status, clock sync
+        (me() == uid && changed().hasOnly(['avatar', 'lastSeen', 'sync']))
+        // 2. one finished rated game: one game's worth of rating (at most 48)
+        || (me() == uid && changed().hasOnly(['rating', 'rated', 'peak'])
+            && request.resource.data.rated == resource.data.rated + 1
+            && request.resource.data.rating is int
+            && request.resource.data.rating >= 0
+            && request.resource.data.rating - resource.data.rating <= 48
+            && resource.data.rating - request.resource.data.rating <= 48)
+        // 3. a username change: once every 30 days, or any time after an admin asked for one
+        || (me() == uid && changed().hasOnly(['username', 'uname', 'renamedAt', 'forceRename'])
+            && nameOk(request.resource.data, uid)
+            && request.resource.data.renamedAt == request.time
+            && request.resource.data.forceRename == false
+            && (resource.data.get('forceRename', false) == true
+                || !('renamedAt' in resource.data)
+                || request.time > resource.data.renamedAt + duration.value(30, 'd')))
+        // 4. admins: force a rename, ban or unban
+        || (isAdmin() && changed().hasOnly(['username', 'uname', 'forceRename', 'banned']))
+      );
+
+      allow delete: if false;
+
+      // Finished games. Saved once by their owner; the owner can delete one (used to clean up duplicates).
+      match /games/{gameId} {
+        allow read: if signedIn();
+        allow create: if signedIn() && me() == uid;
+        allow delete: if signedIn() && me() == uid;
+        allow update: if false;
+      }
+    }
+
+    // One document per username, so two people can't take the same name.
+    match /usernames/{name} {
+      allow read: if signedIn();
+      allow create: if signedIn() && validName(name) && (
+        (request.resource.data.uid == me()
+          && getAfter(/databases/$(database)/documents/users/$(me())).data.uname == name)
+        || (isAdmin()
+          && getAfter(/databases/$(database)/documents/users/$(request.resource.data.uid)).data.uname == name));
+      // Released when the owner switches names (or an admin removes it).
+      allow delete: if signedIn() && (isAdmin()
+        || (resource.data.uid == me()
+          && getAfter(/databases/$(database)/documents/users/$(me())).data.uname != name));
+      allow update: if false;
+    }
+
+    // Friend requests and friendships. Only the two players involved can see them.
+    match /friendships/{pairId} {
+      allow read: if signedIn() && me() in resource.data.users;
+
+      allow create: if signedIn() && !banned()
+        && request.resource.data.from == me()
+        && request.resource.data.status == 'pending'
+        && request.resource.data.users.size() == 2
+        && request.resource.data.from != request.resource.data.to
+        && request.resource.data.users.hasAll([request.resource.data.from, request.resource.data.to])
+        && (pairId == request.resource.data.users[0] + '_' + request.resource.data.users[1]
+            || pairId == request.resource.data.users[1] + '_' + request.resource.data.users[0]);
+
+      // Only the person who received the request can accept it.
+      allow update: if signedIn()
+        && me() == resource.data.to
+        && resource.data.status == 'pending'
+        && request.resource.data.status == 'friends'
+        && changed().hasOnly(['status', 'since']);
+
+      // Either person can cancel, decline or unfriend.
+      allow delete: if signedIn() && me() in resource.data.users;
+    }
+
+    // Live games. Only the two players can see or change a game, and only while it's going.
+    match /games/{gameId} {
+      allow read: if signedIn()
+        && (me() in resource.data.users || me() in resource.data.act);
+
+      // You can only challenge a friend.
+      allow create: if signedIn() && !banned()
+        && request.resource.data.from == me()
+        && request.resource.data.users.size() == 2
+        && request.resource.data.users.hasAll([request.resource.data.from, request.resource.data.to])
+        && request.resource.data.status == 'invite'
+        && request.resource.data.moves.size() == 0
+        && request.resource.data.seats.keys().hasOnly([me()])
+        && (request.resource.data.pair == request.resource.data.users[0] + '_' + request.resource.data.users[1]
+            || request.resource.data.pair == request.resource.data.users[1] + '_' + request.resource.data.users[0])
+        && get(/databases/$(database)/documents/friendships/$(request.resource.data.pair)).data.status == 'friends';
+
+      allow update: if signedIn()
+        && me() in resource.data.users
+        && resource.data.status in ['invite', 'active']
+        && request.resource.data.users == resource.data.users
+        && request.resource.data.players == resource.data.players
+        && request.resource.data.from == resource.data.from
+        && request.resource.data.moves.size() >= resource.data.moves.size()
+        // each player can only choose which of their own tabs plays
+        && request.resource.data.get('seats', {}).diff(resource.data.get('seats', {})).affectedKeys().hasOnly([me()])
+        && (resource.data.status != 'invite'
+            || (request.resource.data.status in ['active', 'declined'] && me() == resource.data.to)
+            || (request.resource.data.status == 'cancelled' && me() == resource.data.from));
+
+      allow delete: if false;
+    }
+
+    // Saved game reviews: made once (by whoever reviews the game first), then shared and never changed.
+    match /reviews/{id} {
+      allow read: if signedIn();
+      allow create: if signedIn()
+        && request.resource.data.by == me()
+        && request.resource.data.ev is list
+        && request.resource.data.ev.size() <= 700
+        && request.resource.data.depth == 14;
+      allow update, delete: if false;
+    }
+
+    // Name reports. Anyone signed in can send one; only admins can read or clear them.
+    match /reports/{id} {
+      allow create: if signedIn() && !banned()
+        && request.resource.data.by == me()
+        && request.resource.data.reason is string
+        && request.resource.data.reason.size() <= 200;
+      allow read, delete: if isAdmin();
+      allow update: if false;
+    }
+  }
+}

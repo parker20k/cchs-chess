@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>CCHS Chess</title>
+<meta name="description" content="Play chess against bots and classmates. A student project at Clifton-Clyde High School.">
+<meta name="theme-color" content="#0b1546">
+<link rel="icon" href="favicon.ico" sizes="16x16 32x32 48x48">
+<link rel="icon" type="image/png" sizes="32x32" href="img/favicon-32.png">
+<link rel="icon" type="image/png" sizes="192x192" href="img/favicon-192.png">
+<link rel="apple-touch-icon" href="img/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@700;800;900&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/site.css?v=7">
+</head>
+<body>
+<!-- colour gradients the piece sets use (piecesets.js adds its own here) -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs id="pcDefs">
+<linearGradient id="gW" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#d9cfbf"/></linearGradient>
+<linearGradient id="gB" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5d4c50"/><stop offset="1" stop-color="#140d0f"/></linearGradient>
+</defs></svg>
+
+<nav class="top" aria-label="Main">
+  <a class="brand" href="#play"><img class="brandmark" src="img/cchs-chess-logo-160.png" width="44" height="44" alt="">CCHS <span>Chess</span></a>
+  <div class="tabs">
+    <a class="tab" href="#play" data-v="play" aria-label="Play"><svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="17" height="17" rx="3"/><path d="M3.5 12h17M12 3.5v17"/><path d="M4 4h8v8H4zM12 12h8v8h-8z" fill="currentColor" stroke="none" opacity=".55"/></svg><span>Play</span></a>
+    <a class="tab" href="#leaderboard" data-v="leaderboard" aria-label="Leaderboard"><svg viewBox="0 0 24 24"><path d="M8 4h8v5a4 4 0 0 1-8 0zM8 6H4.5a3 3 0 0 0 3.5 4M16 6h3.5a3 3 0 0 1-3.5 4M12 13v4M8 20h8M9.5 17h5"/></svg><span>Leaderboard</span></a>
+    <a class="tab" href="#profile" data-v="profile" aria-label="Profile"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg><span>Profile</span></a>
+    <a class="tab" href="#friends" data-v="friends" aria-label="Friends"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><circle cx="17" cy="9" r="2.8"/><path d="M2.5 20c0-3.8 2.9-6 6.5-6s6.5 2.2 6.5 6M15.5 14.2c3.3-.4 6 1.5 6 5"/></svg><span>Friends</span></a>
+    <a class="tab" href="#settings" data-v="settings" aria-label="Settings"><svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/></svg><span>Settings</span></a>
+    <a class="tab" href="#admin" data-v="admin" aria-label="Admin" id="tabAdmin" hidden><svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 5-3.2 8.4-7 10-3.8-1.6-7-5-7-10V6z"/></svg><span>Admin</span></a>
+  </div>
+</nav>
+
+<main>
+<!-- ============ PLAY ============ -->
+<section class="view" id="v-play" aria-label="Play">
+<div class="play">
+  <section class="stage" aria-label="Chess board">
+    <div class="plate" id="pTop"></div>
+    <div class="wrap" id="wrap">
+      <div class="board" id="board" role="grid" aria-label="Board"></div>
+      <div class="ov" id="ovPromo" hidden><div class="card"><h2>Promote to</h2><p>Choose your new piece</p><div class="promo" id="promoBtns"></div><button class="btn" id="promoCancel">Cancel</button></div></div>
+      <div class="ov" id="ovEnd" hidden><div class="card"><h2 id="endT"></h2><p id="endD"></p><p class="endR" id="endR" hidden></p>
+        <div class="row3"><button class="btn pri" id="endAgain">Play again</button><button class="btn" id="endRev">Review</button><button class="btn" id="endView">See board</button></div></div></div>
+    </div>
+    <div class="plate" id="pBot"></div>
+  </section>
+  <div class="panel game">
+    <p class="status" id="status" aria-live="polite"></p>
+    <p class="sub" id="sub"></p>
+    <div id="liveBox" class="livebox" hidden></div>
+    <div class="acts"><button class="btn pri" id="bNew">New game</button><button class="btn" id="bUndo">Undo</button><button class="btn" id="bFlip">Flip</button><button class="btn warn" id="bResign">Resign</button></div>
+    <h3 class="sheet">Scoresheet</h3>
+    <div class="moves" id="moves"></div>
+  </div>
+</div>
+</section>
+
+<!-- ============ REVIEW ============ -->
+<section class="view" id="v-review" aria-label="Game review" hidden><div class="review">
+  <div class="rv-left">
+    <div class="rv-head"><button class="btn" id="rvBack">← Back</button><div><h1 id="rvTitle"></h1><p class="sub" id="rvSub"></p></div></div>
+    <div class="rv-boardrow"><div class="evalbar" id="rvBar" aria-label="Who is winning"><i></i><span id="rvBarTxt"></span></div>
+      <div class="wrap rvwrap"><div class="board" id="rvBoard"></div><svg class="arrows" id="rvArrows" viewBox="0 0 8 8" aria-hidden="true"></svg></div></div>
+    <div class="rv-nav"><button class="btn" id="rvFirst" aria-label="First move">⏮</button><button class="btn" id="rvPrev" aria-label="Previous move">◀</button><button class="btn" id="rvNext" aria-label="Next move">▶</button><button class="btn" id="rvLast" aria-label="Last move">⏭</button><button class="btn" id="rvFlip">Flip</button></div>
+  </div>
+  <div class="rv-right">
+    <div class="panel" id="rvExplain"></div>
+    <div class="panel" id="rvSummary"></div>
+    <div class="panel"><h3>Who was winning</h3><div id="rvGraph" class="rvgraph"></div></div>
+    <div class="panel"><h3>Moves</h3><div id="rvMoves" class="rvmoves"></div></div>
+  </div></div></section>
+
+<section class="view" id="v-leaderboard" aria-label="Leaderboard" hidden><div class="page" id="leaderPage"></div></section>
+<section class="view" id="v-profile" aria-label="Profile" hidden><div class="page" id="profilePage"></div></section>
+<section class="view" id="v-user" aria-label="Player profile" hidden><div class="page" id="userPage"></div></section>
+<section class="view" id="v-friends" aria-label="Friends" hidden><div class="page" id="friendsPage"></div></section>
+<section class="view" id="v-settings" aria-label="Settings" hidden><div class="page" id="settingsPage"></div></section>
+<section class="view" id="v-admin" aria-label="Admin" hidden><div class="page" id="adminPage"></div></section>
+</main>
+
+<!-- ============ WINDOWS ============ -->
+<div class="modal" id="ngOv" hidden><div class="card mcard ngcard" role="dialog" aria-modal="true" aria-labelledby="ngT">
+  <h2 id="ngT">New game</h2>
+  <div class="seg" id="ngTabs"><button data-m="cpu">Bot</button><button data-m="friend">Friend (live)</button><button data-m="pvp">Two players</button></div>
+  <div id="ngBotSec"><span class="lbl">Choose a bot</span><div class="botgrid" id="ngBots"></div></div>
+  <div id="ngFriendSec" hidden><span class="lbl">Choose a friend</span><div class="botgrid" id="ngFriends"></div></div>
+  <div class="tcrow">
+    <div id="ngColorSec"><span class="lbl">You play</span><div class="seg" id="ngColor"><button data-v="w">White</button><button data-v="r">Random</button><button data-v="b">Black</button></div></div>
+    <div id="ngRatedSec"><span class="lbl">Game type</span><div class="seg" id="ngRated"><button data-v="1">Rated</button><button data-v="0">Casual</button></div></div>
+  </div>
+  <div class="tcrow">
+    <div><label class="lbl" for="ngTc">Time control</label><select id="ngTc"><option value="none">Unlimited</option><option value="10">10 minutes</option><option value="5">5 minutes</option><option value="3">3 minutes</option><option value="1">1 minute</option></select></div>
+    <div><span class="lbl">Time back</span><div class="seg" id="ngInc"><button data-v="0">Off</button><button data-v="1">+2 sec</button></div></div>
+  </div>
+  <p class="note" id="ngNote"></p>
+  <div class="row2 ngbtns"><button class="btn pri" id="ngGo">Start game</button><button class="btn" id="ngCancel">Cancel</button></div>
+</div></div>
+
+<div class="modal" id="invOv" hidden><div class="card mcard" role="alertdialog" aria-modal="true" aria-labelledby="invT"><h2 id="invT"></h2><p id="invD"></p>
+  <div class="row2"><button class="btn pri" id="invYes">Accept</button><button class="btn" id="invNo">Decline</button></div></div></div>
+<div class="waitbar" id="waitBar" hidden><span class="think"></span><span id="waitTxt"></span><button class="btn" id="waitCancel">Cancel</button></div>
+
+<div class="modal" id="nameOv" hidden><div class="card mcard" role="dialog" aria-modal="true" aria-labelledby="unameT"><h2 id="unameT">Pick your username</h2>
+  <p id="unameP"></p>
+  <input type="text" id="unameIn" maxlength="16" autocomplete="off" spellcheck="false" placeholder="e.g. eagle_knight">
+  <p class="note" id="unameMsg"></p>
+  <div class="row2" style="margin-top:14px"><button class="btn pri" id="unameGo" disabled>Save</button><button class="btn" id="unameCancel">Cancel</button></div></div></div>
+
+<div class="modal" id="repOv" hidden><div class="card mcard" role="dialog" aria-modal="true" aria-labelledby="repT"><h2 id="repT">Report</h2>
+  <p>Is this username inappropriate? An admin will look at it. Reports are private.</p>
+  <label class="lbl" for="repWhy">What’s wrong with it? (optional)</label><input type="text" id="repWhy" maxlength="200" autocomplete="off">
+  <div class="row2" style="margin-top:14px"><button class="btn pri" id="repGo">Send report</button><button class="btn" id="repCancel">Cancel</button></div></div></div>
+
+<div class="modal tabov" id="tabOv" hidden><div class="card mcard" role="alertdialog" aria-modal="true" aria-labelledby="tabT"><img class="brandmark tabmark" src="img/cchs-chess-logo-160.png" width="64" height="64" alt=""><h2 id="tabT">CCHS Chess is open in another tab</h2>
+  <p>You can only play in one tab at a time. Using it here ends any game in progress in the other tab (a rated game there counts as a loss).</p>
+  <button class="btn pri" id="tabUse" style="width:100%">Use here</button></div></div>
+
+<div id="toasts" class="toasts" aria-live="polite"></div>
+
+<footer class="credits"><img class="brandmark footmark" src="img/cchs-chess-logo-160.png" width="32" height="32" alt=""><p>Made by Parker · 2026</p></footer>
+
+<script src="js/engine.js?v=4"></script>
+<script src="js/core.js?v=4"></script>
+<script src="js/piecesets.js?v=4"></script>
+<script src="js/pieces.js?v=5"></script>
+<script src="js/net.js?v=5"></script>
+<script src="js/live.js?v=4"></script>
+<script src="js/game.js?v=4"></script>
+<script src="js/review.js?v=5"></script>
+<script src="js/pages.js?v=7"></script>
+</body>
+</html>

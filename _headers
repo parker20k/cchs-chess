@@ -1,0 +1,5 @@
+# Always check for a new copy of the page itself, so updates show up right away.
+/
+  Cache-Control: no-cache
+/index.html
+  Cache-Control: no-cache
