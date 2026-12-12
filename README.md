@@ -15,7 +15,9 @@ Play bots or classmates (live, rated), review your games with Stockfish, climb t
 
 ## Deploying
 
-Zip everything except this README and `firestore.rules` (files at the top of the zip), then upload it to the `cchschess` Worker in Cloudflare as a new production deployment.
+Right now: zip everything except `README.md`, `CLAUDE.md`, `LICENSE`, `firestore.rules` and `test/` (files at the top of the zip), then upload it to the `cchschess` Worker in Cloudflare as a new production deployment. This will change when live games move to a Cloudflare referee; see `CLAUDE.md`.
+
+`test/` holds Playwright tests that run the site against a mock Firebase (see `CLAUDE.md`).
 
 ## License
 

@@ -3,14 +3,19 @@
    Rules that keep it fair:
    - One device plays each side: `seats[uid]` holds the tab that plays. Other tabs/devices
      signed into the same account watch, and can press "Play here" to take over.
-   - Only your own device can decide you ran out of time (it knows exactly how long you thought).
-     The opponent's device only claims a win if your clock has been at 0:00 for 10 more seconds,
-     which means your device went quiet (closed tab, lost WiFi).
+   - Only your own device can decide you ran out of time (it knows exactly how long you thought,
+     and your clock only starts when the opponent's move reaches your screen, so slow WiFi
+     never costs you time).
+   - While your clock is under 30 seconds on your turn, your device checks in every 5 seconds
+     (`hb[uid]` = server time + move number). The opponent's device can only claim a win on time
+     if your clock is past zero on their screen AND your device has gone quiet for 15 seconds
+     (closed tab, lost WiFi). The claim is checked again on the server copy of the game in a
+     transaction, so a move that already reached Firebase always counts.
    - Move times are stamped with Firebase's server clock, so device clocks don't matter. */
 const LTC={'10':600000,'5':300000,'3':180000,'1':60000};
-const CLAIM_MS=10000;
+const HB_LOW=30000,HB_EVERY=5000,HB_STALE=15000,CLAIM_GRACE=3000;
 const Live={
-  act:null,doc:null,inviteQ:[],seen:new Set(),wait:null,waitUnsub:null,waitTimer:0,
+  act:null,doc:null,hb:{},lastHb:0,claimTry:0,inviteQ:[],seen:new Set(),wait:null,waitUnsub:null,waitTimer:0,
 
   /* ---- watching my games and invites ---- */
   start(){this.stop();const {collection,query,where,onSnapshot,doc,updateDoc}=F();
@@ -54,7 +59,7 @@ const Live={
     this.sync(g,true);const {doc,onSnapshot}=F(),tok=G;if(this.doc)this.doc();
     this.doc=onSnapshot(doc(net.db,'games',id),d=>{if(G!==tok||!d.exists())return;this.sync(d.data({serverTimestamps:'estimate'}),false)},e=>console.error(e));
     App.go('play');if(!g.moves.length&&!G.spectator)toast(`Game on! You’re ${G.me==='w'?'White, so you move first':'Black'}. Good luck!`)},
-  sync(g,silent){const ms=g.moves||[],moved=ms.length>G.moves.length;
+  sync(g,silent){const ms=g.moves||[],moved=ms.length>G.moves.length;this.hb=g.hb||{};
     G.spectator=(g.seats||{})[net.uid]!==undefined&&g.seats[net.uid]!==TAB.id;
     if(moved){G.syncing=true;
       for(let i=G.moves.length;i<ms.length;i++){const s=cur(),m=legal(s).find(x=>uciOf(x)===ms[i]);if(!m){console.error('bad move',ms[i]);break}
@@ -69,10 +74,14 @@ const Live={
       Game.finish({winner:r.winner||null,d:r.reason||'Game over.',aborted:!!r.aborted});sound('end')}
     if(silent&&!over){const r=Game.result();if(r)Game.finish(r)}
     Game.render()},
-  async sendMove(){if(G.spectator)return;const {doc,updateDoc,serverTimestamp}=F(),id=G.gid;
+  async sendMove(){if(G.spectator)return;const {doc,updateDoc,serverTimestamp}=F(),id=G.gid,tokG=G;
     const ch={moves:G.moves.map(uciOf),clock:{w:Math.round(G.clock.w),b:Math.round(G.clock.b)},last:serverTimestamp(),drawOffer:null};
     if(over)Object.assign(ch,{status:'over',result:{winner:over.winner||null,reason:over.d},act:[]});
-    try{await updateDoc(doc(net.db,'games',id),ch)}catch(e){console.error(e);toast('Your move didn’t send. Check your connection.')}},
+    const n=G.moves.length;
+    try{await updateDoc(doc(net.db,'games',id),ch);
+      // The opponent's clock really starts when my move reaches them, so on my screen start it when Firebase confirms it.
+      if(!over&&G===tokG&&G.moves.length===n&&cur().turn!==G.me)G.ts=Math.max(G.ts,Date.now())}
+    catch(e){console.error(e);toast('Your move didn’t send. Check your connection.')}},
   // Ends the game from this device (resign, abort, draw, time) and tells the other player.
   async over(r){if(G.spectator||over)return;const id=G.gid,t=cur().turn;
     if(G.tc&&G.moves.length){if(r.loser)G.clock[r.loser]=0;else G.clock[t]=Math.max(0,Game.left(t))}G.frozen=true;
@@ -80,8 +89,22 @@ const Live={
     try{await updateDoc(doc(net.db,'games',id),{status:'over',result:{winner:r.winner||null,reason:r.d,aborted:!!r.aborted},act:[],clock:{w:Math.round(G.clock.w),b:Math.round(G.clock.b)}})}catch(e){console.error(e)}},
   checkFlags(){if(G.spectator||over||!G.tc||!G.moves.length)return;const c=cur().turn,o=opp(c);
     const noMate=insuff(cur().b.map(p=>p&&col(p)===o?p:(p&&p.toLowerCase()==='k'?p:null)));
-    if(c===G.me&&Game.left(c)<=0)this.over(noMate?{winner:null,d:'Time ran out, but the other side can’t checkmate.',loser:c}:{winner:o,d:'On time.',loser:c});
-    else if(c!==G.me&&Game.left(c)<=-CLAIM_MS)this.over(noMate?{winner:null,d:`${G.opp.name} ran out of time and stopped responding.`,loser:c}:{winner:G.me,d:`On time. ${G.opp.name} stopped responding.`,loser:c})},
+    if(c===G.me){if(Game.left(c)<=0)return this.over(noMate?{winner:null,d:'Time ran out, but the other side can’t checkmate.',loser:c}:{winner:o,d:'On time.',loser:c});
+      if(Game.left(c)<HB_LOW&&Date.now()-this.lastHb>HB_EVERY)this.beat();return}
+    if(Game.left(c)<=-CLAIM_GRACE&&!this.checkedIn(c)&&Date.now()-this.claimTry>3000)this.claim(c,noMate)},
+  // "I'm still here": only sent on my own turn when my clock is low.
+  async beat(){this.lastHb=Date.now();const {doc,updateDoc,serverTimestamp}=F();
+    try{await updateDoc(doc(net.db,'games',G.gid),{['hb.'+net.uid]:{t:serverTimestamp(),n:G.moves.length}})}catch(e){console.error(e)}},
+  // Has the player whose turn it is checked in recently for this move? false means their device went quiet.
+  checkedIn(c,hb){const h=(hb||this.hb)[G.opp.uid];return!!h&&h.n===G.moves.length&&serverNow()-tsMs(h.t)<HB_STALE},
+  // Claim a win on time, but only if the server copy agrees: same moves, and no recent check-in.
+  async claim(c,noMate){this.claimTry=Date.now();const {doc,runTransaction}=F(),ref=doc(net.db,'games',G.gid),n=G.moves.length,tok=G;
+    try{const ok=await runTransaction(net.db,async t=>{const d=await t.get(ref);if(!d.exists())return false;const g=d.data();
+        if(g.status!=='active'||(g.moves||[]).length!==n||this.checkedIn(c,g.hb||{}))return false;
+        const clock={w:Math.round(G.clock.w),b:Math.round(G.clock.b)};clock[c]=0;
+        t.update(ref,{status:'over',result:{winner:noMate?null:G.me,reason:noMate?`${G.opp.name} ran out of time and stopped responding.`:`On time. ${G.opp.name} stopped responding.`,aborted:false},act:[],clock});return true});
+      if(ok&&G===tok&&!over){G.clock[c]=0;G.frozen=true;Game.finish(noMate?{winner:null,d:`${G.opp.name} ran out of time and stopped responding.`}:{winner:G.me,d:`On time. ${G.opp.name} stopped responding.`});Game.render();sound('end')}}
+    catch(e){console.error(e)}},
   async claimSeat(){const {doc,updateDoc}=F();try{await updateDoc(doc(net.db,'games',G.gid),{['seats.'+net.uid]:TAB.id});G.spectator=false;G.ts=Date.now();Game.render()}catch(e){console.error(e)}},
   async draw(){if(over||G.spectator)return;if(G.drawFrom===G.opp.uid)return this.over({winner:null,d:'Draw agreed.'});
     const {doc,updateDoc}=F();try{await updateDoc(doc(net.db,'games',G.gid),{drawOffer:net.uid});G.drawFrom=net.uid;Game.render();toast('Draw offered.')}catch(e){console.error(e)}},

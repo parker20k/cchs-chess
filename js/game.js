@@ -3,21 +3,23 @@
    clocks, premoves, drag-and-drop, the board drawing, and the New game window.
    Game settings are only chosen in the New game window, never during a game. */
 
-let G=null,sel=-1,flip=false,busy=false,over=null,showEnd=false,pend=null,anim=null,noAnim=false,pre=null,drag=null,gidSeq=0,lastSig='';
+let G=null,sel=-1,flip=false,busy=false,over=null,showEnd=false,pend=null,anim=null,noAnim=false,pre=null,gidSeq=0,lastSig='';
 const board=$('board');
 const cur=()=>G.states[G.states.length-1];
 const humanMoved=()=>G.sans.length>=(G.me==='w'?1:2);
 const botName=()=>BOTS[G.bot].name;
-const SPD={off:0,fast:120,normal:240,slow:400};
+// SPD (animation speeds) lives in boardkit.js.
 function insuff(b){const ps=b.filter(p=>p&&p!=='k'&&p!=='K');return!ps.length||(ps.length===1&&'nbNB'.includes(ps[0]))}
 
 const Game={
   /* ---------- starting games ---------- */
-  start(o){stopThinking();const s=new Date(),s0=newState(),tc=TC_MS[o.tc]?{base:TC_MS[o.tc],inc:o.inc?2000:0}:null;
+  start(o,from){stopThinking();const s=new Date(),s0=newState(),tc=TC_MS[o.tc]?{base:TC_MS[o.tc],inc:o.inc?2000:0}:null;
     const me=o.mode==='pvp'?'w':(o.color==='r'?(Math.random()<.5?'w':'b'):o.color);
     G={states:[s0],moves:[],sans:[],keys:[key(s0)],tc,clock:tc?{w:tc.base,b:tc.base}:null,clocks:[],ts:0,frozen:false,
        mode:o.mode,me,bot:o.bot,color:o.color,tcKey:o.tc,inc:!!o.inc,tcn:tcName(o.tc,o.inc&&o.tc!=='none'),rated:o.mode==='cpu'&&!!o.rated,
        id:++gidSeq,recId:'b'+s.getTime().toString(36)+Math.random().toString(36).slice(2,6),recorded:false};
+    if(from){const r=replaySans(from.sans);Object.assign(G,{states:r.states,moves:r.moves,sans:r.sans,keys:r.states.map(key),recId:from.recId,ts:Date.now(),live:from.live?1:0});
+      if(from.clock)G.clock=from.clock;if(G.live)markLive()}
     sel=-1;pre=null;over=null;showEnd=false;pend=null;anim=null;flip=G.mode==='cpu'&&G.me==='b';Game.render(true);maybeCpu()},
   startOnline(id,g){stopThinking();const me=g.players.w===net.uid?'w':'b',ou=g.users.find(u=>u!==net.uid),s0=newState();
     G={states:[s0],moves:[],sans:[],keys:[key(s0)],tc:{base:g.base,inc:g.inc},clock:{w:g.base,b:g.base},clocks:[],ts:Date.now(),frozen:false,
@@ -28,7 +30,8 @@ const Game={
   inRatedPlay:()=>!!G&&!over&&((G.mode==='online'&&!G.spectator)||(G.rated&&humanMoved())),
   canLeave:()=>!(G&&G.mode==='online'&&!over&&!G.spectator),
   // A live game is starting: a rated bot game in progress counts as left (a loss).
-  leaveForLive(){if(G&&G.mode==='cpu'&&!over&&G.rated&&humanMoved()){Game.finish({winner:opp(G.me),d:'You left to play a live game.'});toast('Your bot game counted as a loss, since you left it for a live game.')}
+  // A friend's live game starts: a bot game in progress is paused, not lost (see Paused below).
+  leaveForLive(){if(G&&G.mode==='cpu'&&!over&&G.sans.length){Paused.save();toast(`Your game vs ${botName()} is paused. You can finish it after this one.`)}
     stopThinking()},
 
   /* ---------- moves ---------- */
@@ -72,6 +75,9 @@ const Game={
     if(pre&&!over)$('status').innerHTML+=` <span class="chipy">Premove ${sqName(pre.from)}→${sqName(pre.to)}</span>`;
     $('sub').textContent=over?over.d:`Move ${Math.floor(G.moves.length/2)+1} · ${G.mode==='cpu'?'vs '+botName()+(G.rated?' · Rated':' · Casual'):online?'Live vs '+G.opp.name+' · Rated':'Two players, one device'} · ${G.tcn}`;
     // live game box: who you're playing and what's at stake, or the "Play here" banner
+    const pz=Paused.get(),pb=$('pausedBox'),showP=!!pz&&!(online&&!over)&&!(G.mode==='cpu'&&!over&&G.sans.length);pb.hidden=!showP;
+    if(showP)pb.innerHTML=`<div class="paused"><span><b>Paused game vs ${esc(BOTS[pz.bot].name)}</b><small>Move ${Math.floor(pz.sans.length/2)+1} · ${pz.rated?'Rated':'Casual'}${pz.rated&&pz.live?' · counts as a loss if not finished within 3 days':''}</small></span><button class="btn pri" id="bResume">Resume</button></div>`;
+    if($('bResume'))$('bResume').onclick=()=>Paused.resume();
     const lb=$('liveBox');lb.hidden=!(online&&!over);
     if(online&&!over){const o=G.opp,r=profile.rating,n=profile.rated||0,st=x=>{const d=eloDelta(r,o.rating,x,n);return(d>=0?'+':'')+d};
       lb.innerHTML=G.spectator?`<div class="spect"><b>This game is being played in another tab or device.</b><button class="btn pri" id="bSeat">Play here</button></div>`
@@ -92,7 +98,7 @@ const Game={
     if(over){$('endT').textContent=over.t;$('endD').textContent=over.d;const er=$('endR');er.hidden=over.delta===undefined;
       if(over.delta!==undefined)er.innerHTML=`<span class="${over.delta>=0?'up':'down'}">${over.delta>=0?'+':''}${over.delta}</span> · Rating ${profile.rating}`;
       $('endAgain').textContent=online?'Rematch':'Play again';$('endRev').disabled=!G.sans.length}
-    tick();if(anim){slide(anim);anim=null}}
+    tick();if(anim){slidePieces(board,anim,flip);anim=null}}
 };
 
 /* ---------- recording finished games (once) ---------- */
@@ -105,10 +111,34 @@ function record(){if(G.recorded||!G.sans.length||over.aborted)return;G.recorded=
     gamesCache=[saved].concat(gamesCache.filter(x=>x.id!==saved.id));if(saved.delta!==undefined&&G===g0){over.delta=saved.delta;Game.render()}App.refresh()})}
 // Rated bot games are marked "in progress" on this device, so closing the tab mid-game still counts.
 function markLive(){store.set('live',{id:G.recId,bot:BOTS[G.bot].id,me:G.me,tcn:G.tcn,moves:G.sans.join(' '),uid:net.uid||null})}
+// Counts an unfinished rated bot game as a loss (left by closing the tab, or a paused game that ran out of time).
+async function recordBotLoss(x,reason,msg){
+  const g={id:x.id||('b'+Date.now().toString(36)),date:Date.now(),mode:'cpu',botId:x.bot,me:x.me,winner:x.me==='w'?'b':'w',result:'loss',reason,tc:x.tcn,n:(x.moves||'').split(' ').filter(Boolean).length,moves:x.moves||'',rated:true};
+  const saved=await api.record(g,BOTS[botIdx(x.bot)].elo);
+  if(saved){gamesCache=[saved].concat(gamesCache.filter(y=>y.id!==saved.id));toast(msg(BOTS[botIdx(x.bot)].name,saved.delta))}}
 async function applyLeftGame(){const live=store.get('live');if(!live||(live.uid||null)!==(net.uid||null))return;store.del('live');
-  const g={id:live.id||('b'+Date.now().toString(36)),date:Date.now(),mode:'cpu',botId:live.bot,me:live.me,winner:live.me==='w'?'b':'w',result:'loss',reason:'Left a rated game.',tc:live.tcn,n:(live.moves||'').split(' ').filter(Boolean).length,moves:live.moves||'',rated:true};
-  const saved=await api.record(g,BOTS[botIdx(live.bot)].elo);
-  if(saved){gamesCache=[saved].concat(gamesCache.filter(x=>x.id!==saved.id));toast(`You left a rated game against ${BOTS[botIdx(live.bot)].name}, so it counted as a loss (${saved.delta}).`)}}
+  await recordBotLoss(live,'Left a rated game.',(n,d)=>`You left a rated game against ${n}, so it counted as a loss (${d}).`)}
+
+/* ---------- pausing a bot game for a friend's challenge ----------
+   Accepting a live game pauses the bot game in progress (saved on this device). Afterwards
+   "Resume" puts it back exactly as it was, clocks included. It can't be used to dodge a loss:
+   a paused rated game counts as a loss if you start another bot or two-player game instead,
+   or if you don't come back within 3 days. Only one game can be paused at a time. */
+const PAUSE_MS=3*864e5;
+const Paused={
+  get(){const p=store.get('paused',null);return p&&(p.uid||null)===(net.uid||null)?p:null},
+  save(){const snap={uid:net.uid||null,at:Date.now(),bot:G.bot,me:G.me,color:G.color,rated:G.rated,tcKey:G.tcKey,inc:G.inc,tcn:G.tcn,sans:G.sans.slice(),
+      clock:G.tc?{w:Math.max(0,Game.left('w')),b:Math.max(0,Game.left('b'))}:null,recId:G.recId,live:!!G.live};
+    const old=this.get();if(old){store.del('paused');this.lose(old,'Paused game replaced by another.')}
+    store.set('paused',snap);store.del('live')},        // paused, not abandoned
+  resume(){const p=this.get();if(!p)return;if(!Game.canLeave())return toast('Finish your live game first.');store.del('paused');showEnd=false;
+    Game.start({mode:'cpu',bot:p.bot,color:p.me,rated:p.rated,tc:p.tcKey,inc:p.inc},p);App.go('play');toast(`Back to your game vs ${BOTS[p.bot].name}.`)},
+  // Drop the paused game; a rated one counts as a loss.
+  async forfeit(why){const p=this.get();if(!p)return;store.del('paused');await this.lose(p,why)},
+  async lose(p,why){if(!p.rated||!p.live)return;
+    await recordBotLoss({id:p.recId,bot:BOTS[p.bot].id,me:p.me,tcn:p.tcn,moves:p.sans.join(' ')},why||'Paused game not finished.',
+      (n,d)=>`Your paused game vs ${n} counted as a loss (${d}).`);App.refresh()},
+  async expire(){const p=this.get();if(p&&Date.now()-p.at>PAUSE_MS)await this.forfeit('Paused game not finished within 3 days.')}};
 
 /* ---------- bots ---------- */
 let WK=null;
@@ -145,20 +175,6 @@ function plate(c){const s=cur(),start={p:8,n:2,b:2,r:2,q:1},have={p:0,n:0,b:0,r:
   const who=rival?`<a class="who" href="#u-${esc(G.opp.uid)}"><b>${esc(name)}</b><small>${small}</small></a>`:`<span class="who"><b>${esc(name)}</b><small>${small}</small></span>`;
   return{on:!over&&s.turn===c,html:`<span class="ava${c==='w'&&!bot?' avw':''}">${pieceSvg(c==='w'?av.toUpperCase():av)}</span>${who}<span class="caps" aria-label="Captured">${caps}</span>${adv>0?`<span class="adv">+${adv}</span>`:''}${G.tc?`<span class="clk" data-c="${c}">${fmtClock(Game.left(c))}</span>`:''}`}}
 
-/* ---------- animation ---------- */
-function slide(m){const dur=SPD[set.speed];if(!dur)return;const sz=board.clientWidth/8,pos=i=>{const r=i>>3,c=i&7;return flip?[7-c,7-r]:[c,r]},at=i=>board.querySelector(`[data-i="${i}"]`);
-  if(m.cap){const ci=m.ep?m.to+(isW(m.p)?8:-8):m.to,host=at(ci);
-    if(host&&host.animate){host.insertAdjacentHTML('beforeend',pieceSvg(m.cap));const g=host.lastElementChild;g.style.zIndex=0;
-      g.animate([{opacity:1,transform:'scale(1)'},{opacity:1,transform:'scale(1)',offset:.6},{opacity:0,transform:'scale(.6)'}],{duration:dur*1.5,fill:'forwards'}).onfinish=()=>g.remove()}}
-  const go=(f,t,hop)=>{const host=at(t),el=host&&host.querySelector('.pc');if(!el||!el.animate)return;
-    const[a,b]=pos(f),[c,d]=pos(t),dx=(a-c)*sz,dy=(b-d)*sz;el.style.zIndex=5;let k,len=dur;
-    if(hop){k=[];const N=12,lift=sz*.5;len=dur*1.4;
-      for(let j=0;j<=N;j++){const u=j/N,e=u<.5?2*u*u:1-Math.pow(-2*u+2,2)/2,arc=4*u*(1-u);
-        k.push({transform:`translate(${dx*(1-e)}px,${dy*(1-e)-lift*arc}px) scale(${1+.16*arc})`,filter:`drop-shadow(0 ${3+14*arc}px ${3+8*arc}px rgba(0,0,0,${.38-.18*arc}))`})}}
-    else k=[{transform:`translate(${dx}px,${dy}px) scale(1.05)`},{transform:'translate(0,0) scale(1.05)',offset:.85},{transform:'none'}];
-    el.animate(k,{duration:len,easing:hop?'linear':'cubic-bezier(.22,.8,.3,1)'}).onfinish=()=>{el.style.zIndex=''}};
-  go(m.from,m.to,m.p==='n'||m.p==='N');if(m.castle){const R={62:[63,61],58:[56,59],6:[7,5],2:[0,3]}[m.to];go(R[0],R[1])}}
-
 /* ---------- input: tap, drag, premove ---------- */
 const canAct=()=>TAB.active&&!over&&!busy&&!pend&&(G.mode==='pvp'||cur().turn===G.me)&&!(G.mode==='online'&&(G.syncing||G.spectator));
 const canPre=()=>TAB.active&&(G.mode==='cpu'||(G.mode==='online'&&!G.spectator))&&!over&&!pend&&cur().turn!==G.me;
@@ -175,25 +191,12 @@ function tap(sq){
   if(sel>=0){const ms=legal(s).filter(m=>m.from===sel&&m.to===sq);
     if(ms.length){if(ms.length>1){if(set.autoQ){Game.play(ms.find(m=>m.promo==='q'));return}pend=ms;Game.render();return}Game.play(ms[0]);return}}
   const p=s.b[sq];sel=(p&&col(p)===s.turn&&sel!==sq)?sq:-1;Game.render()}
-function sqAt(x,y){const r=board.getBoundingClientRect();if(x<r.left||y<r.top||x>=r.right||y>=r.bottom)return null;
-  const c=Math.floor((x-r.left)/r.width*8),rr=Math.floor((y-r.top)/r.height*8);return flip?63-(rr*8+c):rr*8+c}
-board.addEventListener('pointerdown',e=>{if(e.button>0||!G)return;const el=e.target.closest('.sq');if(!el)return;const i=+el.dataset.i,s=cur(),p=s.b[i];
-  if(p&&((col(p)===s.turn&&canAct())||(canPre()&&col(p)===G.me))){e.preventDefault();const was=sel===i;if(!was){sel=i;Game.render()}
-    drag={i,was,x:e.clientX,y:e.clientY,id:e.pointerId,ghost:null};try{board.setPointerCapture(e.pointerId)}catch(_){}}
-  else tap(i)});
-board.addEventListener('pointermove',e=>{if(!drag||e.pointerId!==drag.id)return;
-  if(!drag.ghost){if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<6)return;const sz=board.clientWidth/8*1.12,src=board.querySelector(`[data-i="${drag.i}"] .pc`);if(src)src.style.opacity='.3';
-    const g=document.createElement('div');g.className='dragp';g.style.width=g.style.height=sz+'px';g.innerHTML=pieceSvg(cur().b[drag.i]);document.body.appendChild(g);drag.ghost=g;drag.sz=sz}
-  drag.ghost.style.transform=`translate(${e.clientX-drag.sz/2}px,${e.clientY-drag.sz*.62}px)`;
-  const t=sqAt(e.clientX,e.clientY);if(t!==drag.hov){board.querySelectorAll('.hov').forEach(x=>x.classList.remove('hov'));if(t!==null){const q=board.querySelector(`[data-i="${t}"]`);if(q)q.classList.add('hov')}drag.hov=t}});
-function endDrag(e,cancel){if(!drag||e.pointerId!==drag.id)return;const d=drag;drag=null;
-  if(d.ghost){d.ghost.remove();const t=cancel?null:sqAt(e.clientX,e.clientY);
-    if(t!==null&&t!==d.i&&canPre()&&preMoves().some(m=>m.from===d.i&&m.to===t)){sel=d.i;tap(t);return}
-    if(t!==null&&t!==d.i&&canAct()&&legal(cur()).some(m=>m.from===d.i&&m.to===t)){noAnim=true;tap(t);if(!pend)noAnim=false;return}
-    Game.render(true);return}
-  if(d.was){sel=-1;Game.render()}}
-board.addEventListener('pointerup',e=>endDrag(e));board.addEventListener('pointercancel',e=>endDrag(e,true));
-board.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.closest('.sq')){e.preventDefault();tap(+e.target.closest('.sq').dataset.i)}});
+boardInput(board,{flip:()=>flip,pieceAt:i=>cur().b[i],selected:()=>sel,
+  canPick(i){if(!G)return false;const s=cur(),p=s.b[i];return!!p&&((col(p)===s.turn&&canAct())||(canPre()&&col(p)===G.me))},
+  select(i){sel=i;Game.render()},deselect(){sel=-1;Game.render()},tap(i){if(G)tap(i)},redraw(){Game.render(true)},
+  drop(from,to){if(canPre()&&preMoves().some(m=>m.from===from&&m.to===to)){sel=from;tap(to);return true}
+    if(canAct()&&legal(cur()).some(m=>m.from===from&&m.to===to)){noAnim=true;tap(to);if(!pend)noAnim=false;return true}
+    return false}});
 board.addEventListener('contextmenu',e=>{if(pre||sel>=0){e.preventDefault();pre=null;sel=-1;Game.render()}});
 document.addEventListener('keydown',e=>{if(e.key!=='Escape'||!G)return;if(pend){pend=null;sel=-1;Game.render()}else if(pre||sel>=0){pre=null;sel=-1;Game.render()}});
 $('promoBtns').addEventListener('click',e=>{const b=e.target.closest('button');if(b&&pend)Game.play(pend.find(m=>m.promo===b.dataset.q))});
@@ -216,13 +219,13 @@ function newGamePressed(){const b=$('bNew');if(!Game.inProgress())return NewGame
     else if(G.rated&&humanMoved())Game.finish({winner:opp(G.me),d:'You left a rated game.'});
     NewGame.open()})}
 $('bNew').onclick=newGamePressed;$('bUndo').onclick=undo;$('bFlip').onclick=()=>{flip=!flip;Game.render(true)};$('bResign').onclick=resign;
-$('endAgain').onclick=()=>{if(G.mode==='online')return Live.rematch();showEnd=false;Game.start({mode:G.mode,bot:G.bot,color:G.color||G.me,rated:G.rated,tc:G.tcKey,inc:G.inc})};
+$('endAgain').onclick=async()=>{if(G.mode==='online')return Live.rematch();if(Paused.get())await Paused.forfeit();showEnd=false;Game.start({mode:G.mode,bot:G.bot,color:G.color||G.me,rated:G.rated,tc:G.tcKey,inc:G.inc})};
 $('endRev').onclick=()=>{showEnd=false;Review.fromGame()};$('endView').onclick=()=>{showEnd=false;Game.render()};
 
 /* ---------- New game window ----------
    The only place game settings are chosen. It opens with the last settings used. */
 const NewGame={
-  open(){const ov=$('ngOv');ov.hidden=false;if(cfg.mode==='friend'&&!net.me)cfg.mode='cpu';this.draw()},
+  open(){const ov=$('ngOv');ov.hidden=false;if(cfg.mode==='friend'&&!net.me)cfg.mode='cpu';this.draw();refreshPeople().then(ch=>{if(ch)App.friendsChanged()})},
   close(){$('ngOv').hidden=true},
   draw(){const m=cfg.mode;for(const b of $('ngTabs').children)b.setAttribute('aria-pressed',String(b.dataset.m===m));
     $('ngBotSec').hidden=m!=='cpu';$('ngFriendSec').hidden=m!=='friend';$('ngColorSec').hidden=m==='pvp';$('ngRatedSec').hidden=m!=='cpu';
@@ -235,6 +238,7 @@ const NewGame={
     for(const b of $('ngInc').children){b.setAttribute('aria-pressed',String((b.dataset.v==='1')===!!cfg.inc));b.disabled=cfg.tc==='none'}
     $('ngNote').textContent=m==='cpu'?(cfg.rated?`Rated: counts toward your rating (${profile.rating}). No undo, and leaving early counts as a loss.`:'Casual: just for fun. Undo is allowed and your rating stays the same.')
       :m==='friend'?'Live games are always rated. Your friend has 10 minutes to accept.':'Pass the device back and forth. Not rated.';
+    const pz=Paused.get();if(pz&&m!=='friend'&&pz.rated&&pz.live)$('ngNote').textContent+=` Starting this game counts your paused game vs ${BOTS[pz.bot].name} as a loss.`;
     const go=$('ngGo');go.textContent=m==='friend'?'Send challenge':'Start game';go.disabled=m==='friend'&&(!net.me||!cfg.friend||!isFriend(cfg.friend))},
   drawFriends(){const box=$('ngFriends');
     if(!net.me){box.innerHTML=`<div class="emptyst"><b>Sign in to play friends</b>Use your Google account, then add classmates by username.</div><button class="btn gbtn" data-signin="1">${GICON}Sign in with Google</button>`;return}
@@ -242,8 +246,9 @@ const NewGame={
     fr.sort((a,b)=>(b.lastSeen||0)-(a.lastSeen||0));
     if(!fr.length){box.innerHTML='<div class="emptyst"><b>No friends yet</b>Add classmates on the Friends tab, then challenge them here.</div>';return}
     if(!cfg.friend||!fr.some(u=>u.uid===cfg.friend))cfg.friend=fr[0].uid;
-    box.innerHTML=fr.map(u=>{const on=u.lastSeen&&Date.now()-u.lastSeen<ONLINE_MS;return`<button class="frc" data-f="${esc(u.uid)}" aria-pressed="${u.uid===cfg.friend}"><span class="ava">${pieceSvg((u.avatar||'n'))}</span><span class="bn"><b>${esc(u.username)}</b><small><span class="dot${on?' on':''}"></span>${on?'Online':'Offline'} · ${u.rating??'–'}</small></span></button>`}).join('')},
-  async go(){saveCfg();const m=cfg.mode;
+    const rank=u=>{const p=presence(u);return p.on?(u.busy?1:0):2};fr.sort((a,b)=>rank(a)-rank(b));
+    box.innerHTML=fr.map(u=>{const p=presence(u);return`<button class="frc" data-f="${esc(u.uid)}" aria-pressed="${u.uid===cfg.friend}"><span class="ava">${pieceSvg((u.avatar||'n'))}</span><span class="bn"><b>${esc(u.username)}</b><small><span class="dot${p.on?(u.busy?' busy':' on'):''}"></span>${p.text} · ${u.rating??'–'}</small></span></button>`}).join('')},
+  async go(){saveCfg();const m=cfg.mode;if(m!=='friend'&&Paused.get())await Paused.forfeit();
     if(m==='friend'){if(!Game.canLeave())return toast('Finish your current game first.');$('ngGo').disabled=true;const ok=await Live.challenge(cfg.friend,{tc:cfg.tc,inc:cfg.inc,color:cfg.color});$('ngGo').disabled=false;if(ok)this.close();return}
     this.close();App.go('play');Game.start(cfg)}
 };

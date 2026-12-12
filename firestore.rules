@@ -3,10 +3,20 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    function signedIn() { return request.auth != null; }
+    // Only verified usd224.com Google accounts get in. Anyone listed in /admins is let in too, so the site owner can't be locked out.
+    function schoolAcct() {
+      return request.auth.token.email is string && request.auth.token.email_verified == true
+        && request.auth.token.email.lower().matches('.*@usd224[.]com$');
+    }
+    function signedIn() {
+      return request.auth != null
+        && (schoolAcct() || exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
     function me() { return request.auth.uid; }
     function isAdmin() { return signedIn() && exists(/databases/$(database)/documents/admins/$(me())); }
-    function banned() { return get(/databases/$(database)/documents/users/$(me())).data.get('banned', false) == true; }
+    function meBlocked() { return get(/databases/$(database)/documents/users/$(me())).data.get('blocked', false) == true; }
+    // Blocked players (paused by an admin, e.g. ineligible) can't change their rating, name or puzzle scores.
+    function blocked() { return resource.data.get('blocked', false) == true; }
     function validName(n) { return n is string && n.matches('^[a-z0-9_]{3,16}$'); }
     function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
     function nameOk(d, uid) {
@@ -20,7 +30,7 @@ service cloud.firestore {
       allow write: if false;
     }
 
-    // Public player profiles (username, avatar, rating). No emails or real names are stored.
+    // Public player profiles (username, avatar, rating). Emails are kept separately in /emails, which only admins can read.
     match /users/{uid} {
       allow read: if signedIn();
 
@@ -29,29 +39,39 @@ service cloud.firestore {
         && nameOk(request.resource.data, uid)
         && request.resource.data.rating == 150
         && request.resource.data.rated == 0
-        && !('banned' in request.resource.data)
-        && !('forceRename' in request.resource.data);
+        && !('forceRename' in request.resource.data)
+        && !('nameLocked' in request.resource.data)
+        && !('blocked' in request.resource.data);
 
       allow update: if signedIn() && (
-        // 1. everyday updates: avatar, online status, clock sync
-        (me() == uid && changed().hasOnly(['avatar', 'lastSeen', 'sync']))
+        // 1. everyday updates: avatar, online status (and whether you're in a game), clock sync
+        (me() == uid && changed().hasOnly(['avatar', 'lastSeen', 'busy', 'sync']))
         // 2. one finished rated game: one game's worth of rating (at most 48)
-        || (me() == uid && changed().hasOnly(['rating', 'rated', 'peak'])
+        || (me() == uid && !blocked() && changed().hasOnly(['rating', 'rated', 'peak'])
             && request.resource.data.rated == resource.data.rated + 1
             && request.resource.data.rating is int
             && request.resource.data.rating >= 0
             && request.resource.data.rating - resource.data.rating <= 48
             && resource.data.rating - request.resource.data.rating <= 48)
         // 3. a username change: once every 30 days, or any time after an admin asked for one
-        || (me() == uid && changed().hasOnly(['username', 'uname', 'renamedAt', 'forceRename'])
+        || (me() == uid && !blocked() && changed().hasOnly(['username', 'uname', 'renamedAt', 'forceRename'])
             && nameOk(request.resource.data, uid)
             && request.resource.data.renamedAt == request.time
             && request.resource.data.forceRename == false
+            && resource.data.get('nameLocked', false) != true
             && (resource.data.get('forceRename', false) == true
                 || !('renamedAt' in resource.data)
                 || request.time > resource.data.renamedAt + duration.value(30, 'd')))
-        // 4. admins: force a rename, ban or unban
-        || (isAdmin() && changed().hasOnly(['username', 'uname', 'forceRename', 'banned']))
+        // 4. puzzle scores: Rush best can only go up (at most 300); the daily streak grows by one a day
+        || (me() == uid && !blocked() && changed().hasOnly(['rushBest', 'dailyDate', 'dailyStreak', 'dailyBest'])
+            && request.resource.data.get('rushBest', 0) is int
+            && request.resource.data.get('rushBest', 0) <= 300
+            && request.resource.data.get('rushBest', 0) >= resource.data.get('rushBest', 0)
+            && request.resource.data.get('dailyStreak', 0) is int
+            && request.resource.data.get('dailyStreak', 0) <= resource.data.get('dailyStreak', 0) + 1
+            && request.resource.data.get('dailyBest', 0) <= resource.data.get('dailyBest', 0) + 1)
+        // 5. admins: rename (and lock the name), force a rename, block or unblock
+        || (isAdmin() && changed().hasOnly(['username', 'uname', 'forceRename', 'nameLocked', 'blocked']))
       );
 
       allow delete: if false;
@@ -80,11 +100,20 @@ service cloud.firestore {
       allow update: if false;
     }
 
+    // Each player's sign-in email. Written by the player (it must match their Google account); only admins can read it.
+    match /emails/{uid} {
+      allow create, update: if signedIn() && me() == uid
+        && request.resource.data.keys().hasOnly(['email'])
+        && request.resource.data.email == request.auth.token.email.lower();
+      allow read: if isAdmin();
+      allow delete: if false;
+    }
+
     // Friend requests and friendships. Only the two players involved can see them.
     match /friendships/{pairId} {
       allow read: if signedIn() && me() in resource.data.users;
 
-      allow create: if signedIn() && !banned()
+      allow create: if signedIn() && !meBlocked()
         && request.resource.data.from == me()
         && request.resource.data.status == 'pending'
         && request.resource.data.users.size() == 2
@@ -110,7 +139,7 @@ service cloud.firestore {
         && (me() in resource.data.users || me() in resource.data.act);
 
       // You can only challenge a friend.
-      allow create: if signedIn() && !banned()
+      allow create: if signedIn() && !meBlocked()
         && request.resource.data.from == me()
         && request.resource.data.users.size() == 2
         && request.resource.data.users.hasAll([request.resource.data.from, request.resource.data.to])
@@ -130,6 +159,8 @@ service cloud.firestore {
         && request.resource.data.moves.size() >= resource.data.moves.size()
         // each player can only choose which of their own tabs plays
         && request.resource.data.get('seats', {}).diff(resource.data.get('seats', {})).affectedKeys().hasOnly([me()])
+        // and can only check in (hb) for themselves
+        && request.resource.data.get('hb', {}).diff(resource.data.get('hb', {})).affectedKeys().hasOnly([me()])
         && (resource.data.status != 'invite'
             || (request.resource.data.status in ['active', 'declined'] && me() == resource.data.to)
             || (request.resource.data.status == 'cancelled' && me() == resource.data.from));
@@ -150,7 +181,7 @@ service cloud.firestore {
 
     // Name reports. Anyone signed in can send one; only admins can read or clear them.
     match /reports/{id} {
-      allow create: if signedIn() && !banned()
+      allow create: if signedIn() && !meBlocked()
         && request.resource.data.by == me()
         && request.resource.data.reason is string
         && request.resource.data.reason.size() <= 200;

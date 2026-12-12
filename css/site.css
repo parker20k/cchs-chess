@@ -315,7 +315,7 @@ a.lrow:hover{background:rgba(255,255,255,.06)}
 
 @media(max-width:700px){.lrow{grid-template-columns:30px 30px minmax(0,1fr) auto;gap:8px;padding:8px 6px}.rep{flex-direction:column}}
 @media(max-width:600px){.fr{flex-wrap:wrap}.fr .frb{width:100%;justify-content:flex-start}}
-@media(min-width:701px) and (max-width:1020px){.tab span{display:none}.tab{padding:0 12px}}
+@media(min-width:701px) and (max-width:1120px){.tab span{display:none}.tab{padding:0 12px}}
 @media(max-width:560px){.tab span{display:none}.tab{min-height:40px}}
 .tab[hidden]{display:none}
 .credits{display:flex;align-items:center;justify-content:center;gap:12px;padding:22px 16px 26px;border-top:4px solid var(--acc);box-shadow:0 -4px 0 #fff;color:var(--mute);font-size:14px;background:#0b1546;text-align:left;flex-wrap:wrap}
@@ -329,3 +329,57 @@ a.lrow:hover{background:rgba(255,255,255,.06)}
 @media(max-width:700px){.brandmark{width:40px;height:40px}}
 .tabmark{display:block;width:64px;height:64px;margin:0 auto 12px;border-radius:14px}
 .footmark{width:32px;height:32px;border-radius:8px}
+/* ---------- Puzzles tab ---------- */
+@media(min-width:901px){.pzplay{--stage:min(calc(100svh - var(--top) - 60px),calc(100vw - var(--panel) - 6vw - 24px))}}
+.pzpanel h2{margin:14px 0 6px}
+.pzpanel .rules{margin:10px 0;padding-left:18px;color:var(--mute);font-size:14px;line-height:1.5}
+.pzpanel .best{margin:12px 0}
+.btn.big{width:100%;min-height:52px;font-size:18px}
+.rushtop{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:14px 0 8px}
+.rushtop>div{background:rgba(0,0,0,.25);border-radius:12px;padding:10px 12px;text-align:center}
+.rushtop small{display:block;color:var(--mute);font-size:12px}
+.rclock,.rscore{font:800 34px var(--hf);font-variant-numeric:tabular-nums}
+.rclock.low{color:#ff6b6b}
+.lives{display:flex;gap:6px;justify-content:center;font-size:28px;margin:4px 0}
+.heart{color:#ff3b47}.heart.lost{color:rgba(255,255,255,.18)}
+.acts2{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+.btn.pulse{animation:pulse .5s ease-in-out infinite alternate}
+@keyframes pulse{from{box-shadow:0 0 0 0 rgba(255,205,30,.9)}to{box-shadow:0 0 0 6px rgba(255,205,30,0)}}
+.rushres{text-align:center;margin:10px 0}.rushres b{display:block;font:900 64px var(--hf);line-height:1}.rushres small{color:var(--mute)}
+.streak{display:flex;align-items:baseline;gap:8px;margin:10px 0}.streak b{font:900 40px var(--hf);color:#ffcd1e}.streak small{color:var(--mute)}
+.sq.good{box-shadow:inset 0 0 0 999px rgba(63,208,138,.45)}
+.sq.bad{box-shadow:inset 0 0 0 999px rgba(255,59,71,.55)}
+@media(prefers-reduced-motion:reduce){.btn.pulse{animation:none}}
+/* ---------- badges ---------- */
+.badges{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:10px}
+.bdg{display:flex;flex-direction:column;align-items:center;text-align:center;gap:2px;padding:10px 6px;border-radius:12px;background:rgba(0,0,0,.2)}
+.bdg b{font-size:13px;font-weight:700;line-height:1.2}.bdg small{font-size:11.5px;color:var(--mute);line-height:1.25}
+.bdg.off b{color:var(--mute)}
+.medal{flex:none;filter:drop-shadow(0 3px 4px rgba(0,0,0,.35))}
+.medal.locked{filter:grayscale(1) brightness(.55);opacity:.55}
+.lbadge{display:inline-flex;vertical-align:-5px;margin-left:6px}
+.tbadge{display:flex;align-items:center;gap:10px;text-align:left}.tbadge small{display:block;font-size:12px;color:#5a6390;font-weight:600}.tbadge b{font-size:16px}
+h2 small.sub{font-size:14px;font-weight:500;margin-left:6px}
+/* ---------- wide profile and friends layouts (Dec 7): use the width, scroll inside panels ---------- */
+#profilePage,#userPage,#friendsPage{max-width:1520px}
+.cols3{display:grid;grid-template-columns:300px minmax(0,1fr) minmax(0,1.1fr);gap:20px;align-items:start}
+.gpanel .seg{margin-bottom:10px}
+.scrollbox{max-height:max(320px,calc(100svh - var(--top) - 250px));overflow:auto;padding-right:4px}
+.frcols{display:grid;grid-template-columns:320px minmax(0,1fr);gap:20px;align-items:start}
+.frlist{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:0 20px}
+.frlist .fr{border-bottom:1px solid var(--line)}
+.badges{grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:8px}
+.bdg{padding:8px 4px}.bdg b{font-size:12px}
+@media(max-width:1180px){.cols3{grid-template-columns:280px minmax(0,1fr)}.cols3>.gpanel{grid-column:1/-1}}
+@media(max-width:860px){.cols3,.frcols{grid-template-columns:minmax(0,1fr)}.scrollbox{max-height:60svh}}
+.secret{display:flex;flex-wrap:wrap;align-items:center;gap:2px;margin-top:10px}.secret small{color:var(--mute);font-size:12.5px;margin-left:8px}
+.cols3 .avas{flex-wrap:nowrap;gap:5px}.cols3 .avas button{width:38px;height:38px;padding:3px}
+.dot.busy{background:#ffcd1e}
+.paused{display:flex;gap:12px;align-items:center;justify-content:space-between;margin-top:12px;background:rgba(255,205,30,.12);border:1px solid rgba(255,205,30,.45);border-radius:12px;padding:10px 12px}
+.paused span{display:flex;flex-direction:column;line-height:1.3}.paused small{color:var(--mute);font-size:12.5px}
+
+.aemail{color:var(--ink);font-size:13px;word-break:break-all}.aemail.none{color:var(--mute)}
+.arow{flex-wrap:wrap}.asetn{display:flex;gap:8px;align-items:center;flex-wrap:wrap;width:100%;padding-top:8px}.asetn input[type=text]{flex:1;min-width:140px}.asetn label{font-size:13px;color:var(--mute);display:flex;gap:6px;align-items:center}
+.asetn[hidden]{display:none}
+
+.gateov{z-index:95}.gateov .ubtns{justify-content:center;margin-top:14px}

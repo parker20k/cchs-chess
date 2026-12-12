@@ -9,7 +9,8 @@ const store={
   get(k,d){try{const v=localStorage.getItem('cc.'+k);return v?JSON.parse(v):d}catch(e){return d}},
   set(k,v){try{localStorage.setItem('cc.'+k,JSON.stringify(v))}catch(e){}},
   del(k){try{localStorage.removeItem('cc.'+k)}catch(e){}}};
-function toast(t,ms=5000){const box=$('toasts'),el=document.createElement('div');el.className='toast';el.textContent=t;box.appendChild(el);setTimeout(()=>el.remove(),ms)}
+// html=true only for markup this site builds itself (badge toasts), never for names or other typed text.
+function toast(t,ms=5000,html=false){const box=$('toasts'),el=document.createElement('div');el.className='toast';if(html)el.innerHTML=t;else el.textContent=t;box.appendChild(el);setTimeout(()=>el.remove(),ms)}
 const fmtDate=d=>new Date(d).toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'});
 // Two-tap confirm for risky buttons: first tap arms it (with a warning label), second tap within 3s does it.
 function armed(btn,label,run){if(btn.dataset.armed&&Date.now()<+btn.dataset.armed){delete btn.dataset.armed;btn.classList.remove('armed');run();return}
